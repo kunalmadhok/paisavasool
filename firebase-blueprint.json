@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user account linked to their active flat group.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "flatId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "email", "displayName", "flatId", "updatedAt"]
+    },
+    "Flat": {
+      "title": "Flat Group",
+      "description": "Single shared flatmate group with invite code and roster.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "inviteCode": { "type": "string", "maxLength": 16, "pattern": "^[A-Z0-9]+$" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "members": { "type": "array", "items": { "type": "object" } },
+        "customCategories": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "inviteCode", "currency", "createdBy", "memberUids", "members", "createdAt"]
+    },
+    "Expense": {
+      "title": "Shared Expense",
+      "description": "Expense register record with multi-payer and unequal split amounts in integer paise.",
+      "type": "object",
+      "properties": {
+        "flatId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 40 },
+        "totalPaise": { "type": "integer" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "aiExtracted": { "type": "boolean" },
+        "payers": { "type": "array", "items": { "type": "object" } },
+        "shares": { "type": "array", "items": { "type": "object" } },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["flatId", "title", "category", "totalPaise", "date", "aiExtracted", "payers", "shares", "createdBy", "createdAt"]
+    },
+    "Settlement": {
+      "title": "Settlement Repayment",
+      "description": "Separate repayment transaction recorded when one flatmate settles up with another.",
+      "type": "object",
+      "properties": {
+        "flatId": { "type": "string", "maxLength": 128 },
+        "fromMemberId": { "type": "string", "maxLength": 128 },
+        "toMemberId": { "type": "string", "maxLength": 128 },
+        "amountPaise": { "type": "integer" },
+        "date": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "maxLength": 20 },
+        "acceptedByMemberIds": { "type": "array", "items": { "type": "string" } },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["flatId", "fromMemberId", "toMemberId", "amountPaise", "date", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "Per-user profile storing active flat membership."
+    },
+    "/flats/{flatId}": {
+      "schema": "Flat",
+      "description": "Shared flat group metadata, invite code, and member roster."
+    },
+    "/flats/{flatId}/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Expense Register entries for a flat."
+    },
+    "/flats/{flatId}/settlements/{settlementId}": {
+      "schema": "Settlement",
+      "description": "Recorded repayment transactions for a flat."
+    }
+  }
+}

@@ -1,0 +1,190 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection /users/{uid} (ID: Firebase Auth UID, server-managed via firebase-admin):
+//     uid: string (required, <= 128), email: string (required, <= 200),
+//     displayName: string (required, <= 100), photoUrl: string (optional, <= 500),
+//     flatId: string (required, <= 128), updatedAt: string (required, <= 40)
+// - Collection /flats/{flatId} (ID: auto-ID, server-managed via firebase-admin):
+//     name: string (required, <= 80), inviteCode: string (required, <= 16),
+//     currency: string (required, "INR"), createdBy: string (required, <= 128),
+//     memberUids: list<string> (required, <= 12), members: list<map> (required, <= 12),
+//     customCategories: list<string> (optional, <= 30), createdAt: string (required, <= 40)
+// - Subcollection /flats/{flatId}/expenses/{expenseId} (ID: auto-ID):
+//     flatId: string (required, == parent flatId, immutable), title: string (required, 1..120),
+//     category: string (required, 1..40, default or custom flat category),
+//     totalPaise: int (required, 1..1000000000), date: string (required, YYYY-MM-DD),
+//     aiExtracted: bool (required), payers: list<map{memberId, amountPaise}> (required, 1..12, sums to totalPaise),
+//     shares: list<map{memberId, amountPaise}> (required, 1..12, sums to totalPaise),
+//     note: string (optional, <= 240), createdBy: string (required, == auth.uid on create, immutable),
+//     createdAt: string (required, <= 40, immutable)
+// - Subcollection /flats/{flatId}/settlements/{settlementId} (ID: auto-ID, create & update server-managed via firebase-admin):
+//     flatId: string (required, == parent flatId),
+//     fromMemberId: string (required, 1..128), toMemberId: string (required, 1..128, != fromMemberId),
+//     amountPaise: int (required, 1..1000000000), date: string (required, YYYY-MM-DD),
+//     note: string (optional, <= 200), status: string ('pending' | 'confirmed'),
+//     acceptedByMemberIds: list<string> (1..2),
+//     createdBy: string (required, <= 128), createdAt: string (required, <= 40)
+//
+// Access Matrix:
+// - /users/{uid}: get = owner (uid == auth.uid); list/create/update/delete = server-only (denied on client).
+// - /flats/{flatId}: get = authenticated flat member (auth.uid in resource.data.memberUids); list/create/update/delete = server-only (denied on client).
+// - /flats/{flatId}/expenses/{expenseId}: get/list = authenticated flat member; create = flat member (createdBy == auth.uid, exact split-sum & schema validated); update = expense creator or flat creator (immutable flatId/createdBy/createdAt); delete = expense creator or flat creator.
+// - /flats/{flatId}/settlements/{settlementId}: get/list = authenticated flat member; create/update = server-only via /api/settlements/create & /api/settlements/accept (prevents bypassing two-party acceptance or forging acceptedByMemberIds); delete = settlement creator or flat creator.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function flatDoc(flatId) {
+      return get(/databases/$(database)/documents/flats/$(flatId));
+    }
+
+    function isFlatMember(flatId) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/flats/$(flatId))
+        && request.auth.uid in flatDoc(flatId).data.get('memberUids', []);
+    }
+
+    function isFlatCreator(flatId) {
+      return isFlatMember(flatId)
+        && flatDoc(flatId).data.get('createdBy', '') == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidDateString(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidCategory(cat) {
+      return cat is string
+        && cat.size() >= 1
+        && cat.size() <= 40;
+    }
+
+    function isValidSplitEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['memberId', 'amountPaise'])
+        && entry.keys().hasOnly(['memberId', 'amountPaise'])
+        && entry.memberId is string
+        && entry.memberId.size() >= 1
+        && entry.memberId.size() <= 128
+        && entry.amountPaise is int
+        && entry.amountPaise > 0
+        && entry.amountPaise <= 1000000000;
+    }
+
+    function isValidSplitList(items) {
+      return items is list
+        && items.size() >= 1
+        && items.size() <= 12
+        && isValidSplitEntry(items[0])
+        && (items.size() < 2 || isValidSplitEntry(items[1]))
+        && (items.size() < 3 || isValidSplitEntry(items[2]))
+        && (items.size() < 4 || isValidSplitEntry(items[3]))
+        && (items.size() < 5 || isValidSplitEntry(items[4]))
+        && (items.size() < 6 || isValidSplitEntry(items[5]))
+        && (items.size() < 7 || isValidSplitEntry(items[6]))
+        && (items.size() < 8 || isValidSplitEntry(items[7]))
+        && (items.size() < 9 || isValidSplitEntry(items[8]))
+        && (items.size() < 10 || isValidSplitEntry(items[9]))
+        && (items.size() < 11 || isValidSplitEntry(items[10]))
+        && (items.size() < 12 || isValidSplitEntry(items[11]));
+    }
+
+    function splitListSumsTo(items, total) {
+      return (items.size() == 1 && items[0].amountPaise == total)
+        || (items.size() == 2 && items[0].amountPaise + items[1].amountPaise == total)
+        || (items.size() == 3 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise == total)
+        || (items.size() == 4 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise == total)
+        || (items.size() == 5 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise == total)
+        || (items.size() == 6 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise + items[5].amountPaise == total)
+        || (items.size() == 7 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise + items[5].amountPaise + items[6].amountPaise == total)
+        || (items.size() == 8 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise + items[5].amountPaise + items[6].amountPaise + items[7].amountPaise == total)
+        || (items.size() == 9 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise + items[5].amountPaise + items[6].amountPaise + items[7].amountPaise + items[8].amountPaise == total)
+        || (items.size() == 10 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise + items[5].amountPaise + items[6].amountPaise + items[7].amountPaise + items[8].amountPaise + items[9].amountPaise == total)
+        || (items.size() == 11 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise + items[5].amountPaise + items[6].amountPaise + items[7].amountPaise + items[8].amountPaise + items[9].amountPaise + items[10].amountPaise == total)
+        || (items.size() == 12 && items[0].amountPaise + items[1].amountPaise + items[2].amountPaise + items[3].amountPaise + items[4].amountPaise + items[5].amountPaise + items[6].amountPaise + items[7].amountPaise + items[8].amountPaise + items[9].amountPaise + items[10].amountPaise + items[11].amountPaise == total);
+    }
+
+    function isValidExpense(data, flatId) {
+      return data.keys().hasAll([
+          'flatId', 'title', 'category', 'totalPaise', 'date',
+          'aiExtracted', 'payers', 'shares', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'flatId', 'title', 'category', 'totalPaise', 'date',
+          'aiExtracted', 'payers', 'shares', 'note', 'createdBy', 'createdAt'
+        ])
+        && data.flatId is string
+        && data.flatId == flatId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && isValidCategory(data.category)
+        && data.totalPaise is int
+        && data.totalPaise > 0
+        && data.totalPaise <= 1000000000
+        && isValidDateString(data.date)
+        && data.aiExtracted is bool
+        && isValidSplitList(data.payers)
+        && isValidSplitList(data.shares)
+        && splitListSumsTo(data.payers, data.totalPaise)
+        && splitListSumsTo(data.shares, data.totalPaise)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && data.createdBy is string
+        && data.createdBy.size() >= 1
+        && data.createdBy.size() <= 128
+        && data.createdAt is string
+        && data.createdAt.size() >= 10
+        && data.createdAt.size() <= 40;
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /flats/{flatId} {
+      allow get: if isAuthenticated()
+        && resource != null
+        && request.auth.uid in resource.data.get('memberUids', []);
+      allow list, create, update, delete: if false;
+
+      match /expenses/{expenseId} {
+        allow get, list: if isFlatMember(flatId);
+        allow create: if isFlatMember(flatId)
+          && isValidExpense(request.resource.data, flatId)
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isFlatMember(flatId)
+          && isValidExpense(request.resource.data, flatId)
+          && areImmutableFieldsUnchanged(['flatId', 'createdBy', 'createdAt'])
+          && (resource.data.get('createdBy', '') == request.auth.uid || isFlatCreator(flatId));
+        allow delete: if isFlatMember(flatId)
+          && (resource.data.get('createdBy', '') == request.auth.uid || isFlatCreator(flatId));
+      }
+
+      match /settlements/{settlementId} {
+        allow get, list: if isFlatMember(flatId);
+        allow create, update: if false;
+        allow delete: if isFlatMember(flatId)
+          && (resource.data.get('createdBy', '') == request.auth.uid || isFlatCreator(flatId));
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
