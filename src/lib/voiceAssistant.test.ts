@@ -144,4 +144,72 @@ describe('PaisaVasool Voice Assistant Intent Parser', () => {
     expect(top).toContain('BigBasket Groceries');
     expect(top).toContain('₹3,000');
   });
+
+  test('identifies top spending category instead of falling through to top expenses', () => {
+    const exactUserQuery = ask('what was the top category in which we spend the most amount of money');
+    expect(exactUserQuery).toContain('top spending category');
+    expect(exactUserQuery).toContain('Groceries');
+    expect(exactUserQuery).toContain('₹3,000');
+    expect(exactUserQuery).not.toContain('Top expenses');
+
+    const thisMonthCat = ask('Which category did we spend the most on this month?');
+    expect(thisMonthCat).toContain('top spending category this month is Groceries');
+    expect(thisMonthCat).toContain('₹3,000');
+  });
+
+  test('identifies who paid the most bills by count vs by rupee value', () => {
+    // Overall in EXPENSES: Kunal paid 2 bills (₹4,500), Seema paid 1 bill (₹900)
+    const overallCount = ask('who has paid the most number of bills');
+    expect(overallCount).toContain('Kunal');
+    expect(overallCount).toContain('2 bills');
+    expect(overallCount).toContain('₹4,500');
+
+    // Scenario where Seema paid MORE bills by count (2 bills = ₹1,300) while Kunal paid MORE by value (1 bill = ₹3,000)
+    const extraExpenses: Expense[] = [
+      ...EXPENSES,
+      {
+        id: 'e4',
+        flatId: 'f1',
+        title: 'Zepto Milk & Snacks',
+        category: 'Groceries',
+        totalPaise: 40000, // ₹400 paid by Seema
+        date: '2026-12-20',
+        aiExtracted: false,
+        payers: [{ memberId: 'm2', amountPaise: 40000 }],
+        shares: computeEqualShares(40000, ['m1', 'm2', 'm3']),
+        createdBy: 'u2',
+        createdAt: '2026-12-20T09:00:00Z',
+      },
+    ];
+    const ledger = computeLedger(MEMBERS, extraExpenses, PENDING_SETTLEMENTS, NOW);
+    const callerBalance = ledger.balances.find((b) => b.memberId === 'm1') || null;
+
+    const byCount = answerLedgerQuestion({
+      question: 'who has paid the most number of bills this month',
+      callerBalance,
+      ledger,
+      members: MEMBERS,
+      expenses: extraExpenses,
+      settlements: PENDING_SETTLEMENTS,
+      customCategories: [],
+      nowDate: NOW,
+    });
+    expect(byCount).toContain('Seema has paid the most bills this month with 2 bills');
+    expect(byCount).toContain('₹1,300');
+    expect(byCount).toContain('Kunal paid the highest amount at ₹3,000');
+
+    const byValue = answerLedgerQuestion({
+      question: 'who has paid the most money this month',
+      callerBalance,
+      ledger,
+      members: MEMBERS,
+      expenses: extraExpenses,
+      settlements: PENDING_SETTLEMENTS,
+      customCategories: [],
+      nowDate: NOW,
+    });
+    expect(byValue).toContain('Kunal has paid the most this month with ₹3,000');
+    expect(byValue).toContain('1 bill');
+  });
 });
+
