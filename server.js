@@ -331,7 +331,6 @@ app.post('/api/flats/create', requireAuth, async (req, res) => {
     }
 
     const extraMembers = Array.isArray(req.body?.flatmates) ? req.body.flatmates : [];
-    const seedDemo = Boolean(req.body?.seedDemo);
 
     const creatorMember = {
       id: `m_${req.user.uid.slice(0, 10)}`,
@@ -357,23 +356,6 @@ app.post('/api/flats/create', requireAuth, async (req, res) => {
         uid: null,
         avatarColor: AVATAR_COLORS[members.length % AVATAR_COLORS.length],
       });
-    }
-
-    if (seedDemo && members.length === 1) {
-      const demoNames = [
-        { name: 'Rohan', email: 'rohan@flat.demo' },
-        { name: 'Priya', email: 'priya@flat.demo' },
-        { name: 'Kabir', email: 'kabir@flat.demo' },
-      ];
-      for (const dm of demoNames) {
-        members.push({
-          id: `m_${crypto.randomBytes(5).toString('hex')}`,
-          name: dm.name,
-          email: dm.email,
-          uid: null,
-          avatarColor: AVATAR_COLORS[members.length % AVATAR_COLORS.length],
-        });
-      }
     }
 
     const flatRef = db.collection('flats').doc();
@@ -405,98 +387,6 @@ app.post('/api/flats/create', requireAuth, async (req, res) => {
       },
       { merge: true }
     );
-
-    if (seedDemo && members.length >= 3) {
-      const m0 = members[0];
-      const m1 = members[1];
-      const m2 = members[2];
-      const m3 = members[3] || members[0];
-      const today = todayIsoDate();
-      const monthPrefix = today.slice(0, 7);
-
-      const sampleExpenses = [
-        {
-          flatId: flatRef.id,
-          title: 'BigBasket Weekly Groceries',
-          category: 'Groceries',
-          totalPaise: 240000,
-          date: `${monthPrefix}-04`,
-          aiExtracted: true,
-          payers: [{ memberId: m0.id, amountPaise: 240000 }],
-          shares: members.map((m, idx) => ({
-            memberId: m.id,
-            amountPaise:
-              Math.floor(240000 / members.length) + (idx < 240000 % members.length ? 1 : 0),
-          })),
-          note: 'Vegetables, milk, atta & pantry staples',
-          createdBy: req.user.uid,
-          createdAt: nowIso,
-        },
-        {
-          flatId: flatRef.id,
-          title: 'BESCOM Electricity Bill',
-          category: 'Utilities',
-          totalPaise: 320000,
-          date: `${monthPrefix}-08`,
-          aiExtracted: true,
-          payers: [
-            { memberId: m0.id, amountPaise: 200000 },
-            { memberId: m1.id, amountPaise: 120000 },
-          ],
-          shares: members.map((m, idx) => ({
-            memberId: m.id,
-            amountPaise:
-              Math.floor(320000 / members.length) + (idx < 320000 % members.length ? 1 : 0),
-          })),
-          note: 'Split payment upfront by 2 flatmates',
-          createdBy: req.user.uid,
-          createdAt: nowIso,
-        },
-        {
-          flatId: flatRef.id,
-          title: 'Airtel Xstream Fiber Wi-Fi',
-          category: 'Utilities',
-          totalPaise: 117900,
-          date: today,
-          aiExtracted: true,
-          payers: [{ memberId: m2.id, amountPaise: 117900 }],
-          shares: members.map((m, idx) => ({
-            memberId: m.id,
-            amountPaise:
-              Math.floor(117900 / members.length) + (idx < 117900 % members.length ? 1 : 0),
-          })),
-          note: 'Monthly 200 Mbps broadband plan',
-          createdBy: req.user.uid,
-          createdAt: nowIso,
-        },
-      ];
-
-      if (members.length === 4) {
-        sampleExpenses.push({
-          flatId: flatRef.id,
-          title: 'Swiggy Friday Dinner',
-          category: 'Food and Dining',
-          totalPaise: 145000,
-          date: today,
-          aiExtracted: false,
-          payers: [{ memberId: m1.id, amountPaise: 145000 }],
-          shares: [
-            { memberId: m0.id, amountPaise: 40000 },
-            { memberId: m1.id, amountPaise: 40000 },
-            { memberId: m2.id, amountPaise: 35000 },
-            { memberId: m3.id, amountPaise: 30000 },
-          ],
-          note: 'Unequal split by dishes ordered',
-          createdBy: req.user.uid,
-          createdAt: nowIso,
-        });
-      }
-
-      for (const exp of sampleExpenses) {
-        const expRef = flatRef.collection('expenses').doc();
-        batch.set(expRef, exp);
-      }
-    }
 
     await batch.commit();
     return res.json({ flatId: flatRef.id, inviteCode });

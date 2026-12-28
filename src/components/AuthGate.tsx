@@ -16,9 +16,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, initialInviteCode = ''
 
   // Flat creation / join state
   const [mode, setMode] = useState<'create' | 'join'>(initialInviteCode ? 'join' : 'create');
-  const [flatName, setFlatName] = useState('Flat 302');
+  const [flatName, setFlatName] = useState('');
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
-  const [seedDemo, setSeedDemo] = useState(true);
   const [extraFlatmates, setExtraFlatmates] = useState<Array<{ name: string; email: string }>>([]);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -58,7 +57,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, initialInviteCode = ''
         body: JSON.stringify({
           name: flatName.trim(),
           flatmates: extraFlatmates,
-          seedDemo,
         }),
       });
       const data = await resp.json();
@@ -293,7 +291,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, initialInviteCode = ''
                   </button>
                 </div>
 
-                {extraFlatmates.length > 0 && (
+                {extraFlatmates.length > 0 ? (
                   <div className="mt-2.5 space-y-1.5">
                     {extraFlatmates.map((fm, idx) => (
                       <div
@@ -317,20 +315,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, initialInviteCode = ''
                       </div>
                     ))}
                   </div>
+                ) : (
+                  <p className="mt-2 text-[11px] text-[#5B6761]">
+                    Starting with 0 roommates — your flat will open completely empty, and you can add or invite roommates anytime.
+                  </p>
                 )}
               </div>
-
-              <label className="flex items-start gap-2.5 pt-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={seedDemo}
-                  onChange={(e) => setSeedDemo(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[#0F1412] rounded"
-                />
-                <span className="text-xs text-[#5B6761] leading-snug">
-                  <strong className="text-[#111815]">Load sample flat expenses</strong> (Groceries, Electricity, Wi-Fi & Dinner) so you can explore balances right away.
-                </span>
-              </label>
             </div>
 
             <button
